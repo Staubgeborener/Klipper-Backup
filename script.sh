@@ -17,6 +17,17 @@ fi
 source "$parent_path"/.env
 source "$parent_path"/utils/utils.func
 
+# Only one backup may run at a time: on-boot, filewatch, cron and manual runs all share (and wipe) the same backup folder.
+if [[ -z "$KB_LOCKED" ]]; then
+    lock_timeout=${lock_timeout:-300}
+    KB_LOCKED=1 flock -o -E 75 -w "$lock_timeout" "$parent_path" "$BASH" "$parent_path/script.sh" "$@"
+    ret=$?
+    if [[ $ret -eq 75 ]]; then
+        echo -e "${R}Error: another backup is still running after ${lock_timeout}s, skipping this one${NC}" >&2
+    fi
+    exit $ret
+fi
+
 loading_wheel "${Y}●${NC} Checking for installed dependencies" &
 loading_pid=$!
 check_dependencies "jq" "curl" "rsync"
@@ -295,6 +306,13 @@ if $allow_empty_commits && [[ $(git rev-parse HEAD) == $(git ls-remote $(git rev
     git commit --allow-empty -m "$commit_message - No new changes pushed"
 fi
 git push -u origin "$branch_name"
+push_status=$?
 
 # Remove files except .git folder after backup so that any file deletions can be logged on next backup
 find "$backup_path" -maxdepth 1 -mindepth 1 ! -name '.git' ! -name 'README.md' ! -name '.gitmodules' -exec rm -rf {} \;
+
+# Report a failed push to the caller (systemd, cron, filewatch)
+if [[ $push_status -ne 0 ]]; then
+    echo -e "${R}Error: git push failed with exit code $push_status${NC}" >&2
+fi
+exit $push_status
