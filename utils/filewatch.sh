@@ -31,6 +31,9 @@ while read -r path event file; do
     status=$(curl -s http://localhost:7125/printer/objects/query?print_stats | jq -r '.result.status.print_stats.state // empty')
     if [ "$status" != "printing" ]; then
         echo "Event Type: $event, Watched Path: $path, File Name: $file"
-        file="$file" /usr/bin/env bash -c "/usr/bin/env bash $HOME/klipper-backup/script.sh -c \"\$file modified - \$(date +'%x - %X')\"" > /dev/null 2>&1
+        if ! output=$(/usr/bin/env bash "$HOME/klipper-backup/script.sh" -c "$file modified - $(date +'%x - %X')" 2>&1 </dev/null); then
+            echo "Backup failed:"
+            echo "$output" | tr '\r' '\n' | tail -n 20
+        fi
     fi
 done
